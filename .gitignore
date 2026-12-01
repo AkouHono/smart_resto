@@ -21,3 +21,6 @@ venv/
 #pip install fastapi uvicorn
 .DS_Store
 Thumbs.db
+
+# Tests
+.pytest_cache/

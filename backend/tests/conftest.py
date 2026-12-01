@@ -2,6 +2,8 @@ import os
 
 # Must be set before the app is imported: tests run on an in-memory SQLite database.
 os.environ["DATABASE_URL"] = "sqlite://"
+# Never call a real n8n instance from the tests (overrides the .env value).
+os.environ["N8N_WEBHOOK_URL"] = ""
 
 import pytest
 from fastapi.testclient import TestClient

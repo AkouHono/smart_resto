@@ -1,0 +1,151 @@
+{
+  "id": "SmartRestoOrders",
+  "name": "Smart Restaurant - Notifications commandes",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-order",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "7d1f0c52-1a7e-4b38-9a51-0f6c3c1e0001",
+      "name": "Webhook commandes",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "5b2f8e9a-3c41-4d6e-8f0a-6a1b2c3d4e5f",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RestoWebhookAuth",
+          "name": "Restaurant webhook secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1a2b3c4-0001-4000-8000-000000000001",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "order.created",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "7d1f0c52-1a7e-4b38-9a51-0f6c3c1e0002",
+      "name": "Nouvelle commande ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "restaurant@example.com",
+        "toEmail": "restaurant@example.com",
+        "subject": "=Nouvelle commande #{{ $json.body.order_id }}{{ $json.body.table_number ? ' - Table ' + $json.body.table_number : ' - Sans table' }}",
+        "emailFormat": "html",
+        "html": "=<h2>Nouvelle commande #{{ $json.body.order_id }}</h2>\n<p><b>Client :</b> {{ $json.body.customer.name }} ({{ $json.body.customer.phone }})<br>\n<b>Table :</b> {{ $json.body.table_number || 'aucune' }}<br>\n<b>Heure :</b> {{ DateTime.fromISO($json.body.created_at).setZone('Africa/Abidjan').toFormat('dd/MM/yyyy HH:mm') }}</p>\n<ul>\n{{ $json.body.items.map(i => '<li>' + i.quantity + ' x ' + i.product_name + ' : ' + i.subtotal + '</li>').join('') }}\n</ul>\n<p><b>Total : {{ $json.body.total_amount }}</b></p>",
+        "options": {}
+      },
+      "id": "7d1f0c52-1a7e-4b38-9a51-0f6c3c1e0003",
+      "name": "E-mail au restaurant",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "onError": "continueRegularOutput",
+      "position": [520, 180]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1a2b3c4-0002-4000-8000-000000000002",
+              "leftValue": "={{ $json.body.customer.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "7d1f0c52-1a7e-4b38-9a51-0f6c3c1e0004",
+      "name": "Client a un e-mail ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [520, 420]
+    },
+    {
+      "parameters": {
+        "fromEmail": "restaurant@example.com",
+        "toEmail": "={{ $json.body.customer.email }}",
+        "subject": "=Votre commande #{{ $json.body.order_id }} est bien reçue",
+        "emailFormat": "html",
+        "html": "=<p>Bonjour {{ $json.body.customer.name }},</p>\n<p>Nous avons bien reçu votre commande #{{ $json.body.order_id }}.</p>\n<ul>\n{{ $json.body.items.map(i => '<li>' + i.quantity + ' x ' + i.product_name + '</li>').join('') }}\n</ul>\n<p><b>Total : {{ $json.body.total_amount }}</b></p>\n<p>Merci et à tout de suite !</p>",
+        "options": {}
+      },
+      "id": "7d1f0c52-1a7e-4b38-9a51-0f6c3c1e0005",
+      "name": "Confirmation au client",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "onError": "continueRegularOutput",
+      "position": [800, 400]
+    }
+  ],
+  "connections": {
+    "Webhook commandes": {
+      "main": [
+        [
+          { "node": "Nouvelle commande ?", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Nouvelle commande ?": {
+      "main": [
+        [
+          { "node": "E-mail au restaurant", "type": "main", "index": 0 },
+          { "node": "Client a un e-mail ?", "type": "main", "index": 0 }
+        ],
+        []
+      ]
+    },
+    "Client a un e-mail ?": {
+      "main": [
+        [
+          { "node": "Confirmation au client", "type": "main", "index": 0 }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

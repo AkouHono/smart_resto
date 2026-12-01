@@ -1,19 +1,60 @@
+# Smart Restaurant - local stack
+#   docker compose up -d                   -> postgres + n8n
+#   docker compose --profile api up -d     -> postgres + n8n + API in a container
+# Values come from the .env file next to this file (copy .env.example to .env).
+
 services:
   postgres:
     image: postgres:17
     container_name: restaurant-postgres
     restart: unless-stopped
-
     environment:
-      POSTGRES_USER: restaurant_user
-      POSTGRES_PASSWORD: restaurant_password
-      POSTGRES_DB: restaurant_db
-
+      POSTGRES_USER: ${POSTGRES_USER:-restaurant_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-restaurant_password}
+      POSTGRES_DB: ${POSTGRES_DB:-restaurant_db}
     ports:
       - "5432:5432"
-
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  n8n:
+    image: n8nio/n8n:2.21.5
+    container_name: restaurant-n8n
+    restart: unless-stopped
+    environment:
+      GENERIC_TIMEZONE: ${TZ:-Africa/Abidjan}
+      TZ: ${TZ:-Africa/Abidjan}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in .env}
+      N8N_SECURE_COOKIE: "false"   # local http only
+      WEBHOOK_URL: http://localhost:5678/
+    ports:
+      - "5678:5678"
+    volumes:
+      - restaurant_n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+
+  api:
+    profiles: ["api"]
+    build: ./backend
+    container_name: restaurant-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-restaurant_user}:${POSTGRES_PASSWORD:-restaurant_password}@postgres:5432/${POSTGRES_DB:-restaurant_db}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4200}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      N8N_WEBHOOK_URL: http://n8n:5678/webhook/new-order
+      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-}
+    ports:
+      - "8001:8000"
 
 volumes:
   postgres_data:
+  restaurant_n8n_data:

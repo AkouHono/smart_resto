@@ -14,3 +14,9 @@ CORS_ORIGINS = [
     for origin in os.getenv("CORS_ORIGINS", "http://localhost:4200").split(",")
     if origin.strip()
 ]
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
+
+# n8n notifications (empty URL = notifications disabled)
+N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "").strip()
+N8N_WEBHOOK_SECRET = os.getenv("N8N_WEBHOOK_SECRET", "").strip()
+WEBHOOK_TIMEOUT_SECONDS = float(os.getenv("WEBHOOK_TIMEOUT_SECONDS", "5"))

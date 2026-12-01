@@ -4,5 +4,4 @@ SQLAlchemy==2.0.52
 psycopg[binary]==3.3.4
 pydantic==2.13.4
 python-dotenv==1.2.2
-httpx
-pytest
+httpx==0.28.1

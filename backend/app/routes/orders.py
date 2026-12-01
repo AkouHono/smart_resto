@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, status
 from sqlalchemy.orm import Session
 
 from app.database.database import get_db
 from app.models import Order, OrderStatus
 from app.schemas.order import OrderCreate, OrderItemResponse, OrderResponse, OrderStatusUpdate
-from app.services import order_service
+from app.services import notification_service, order_service
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -34,11 +34,21 @@ def to_response(order: Order) -> OrderResponse:
 
 
 @router.post("/", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
-def create_order(payload: OrderCreate, db: Session = Depends(get_db)):
+def create_order(
+    payload: OrderCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     """Client: submit an order. Prices and totals are computed by the server."""
-    order = order_service.create_order(db, payload)
-    # Day 5: trigger the n8n webhook here (in a BackgroundTask, failures must not cancel the order)
-    return to_response(order)
+    response = to_response(order_service.create_order(db, payload))
+    # The order is already committed: the notification runs after the response
+    # and can never cancel it.
+    background_tasks.add_task(
+        notification_service.send_order_event,
+        notification_service.EVENT_ORDER_CREATED,
+        response,
+    )
+    return response
 
 
 @router.get("/", response_model=list[OrderResponse])
@@ -54,7 +64,18 @@ def get_order(order_id: int, db: Session = Depends(get_db)):
 
 @router.patch("/{order_id}/status", response_model=OrderResponse)
 def update_order_status(
-    order_id: int, payload: OrderStatusUpdate, db: Session = Depends(get_db)
+    order_id: int,
+    payload: OrderStatusUpdate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
 ):
     """Staff: pending -> preparing -> ready -> completed."""
-    return to_response(order_service.update_status(db, order_id, payload.status))
+    previous_status = order_service.get_order(db, order_id).status
+    response = to_response(order_service.update_status(db, order_id, payload.status))
+    if response.status != previous_status:
+        background_tasks.add_task(
+            notification_service.send_order_event,
+            notification_service.EVENT_ORDER_STATUS_CHANGED,
+            response,
+        )
+    return response
