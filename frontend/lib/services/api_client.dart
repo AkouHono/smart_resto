@@ -1,0 +1,109 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../config/api_config.dart';
+import '../models/category.dart';
+import '../models/order.dart';
+import '../models/product.dart';
+import '../models/restaurant_table.dart';
+
+/// Error with a message that can be shown to the user.
+class ApiException implements Exception {
+  final int? statusCode;
+  final String message;
+  const ApiException(this.message, {this.statusCode});
+
+  @override
+  String toString() => message;
+}
+
+/// Single entry point to the FastAPI backend.
+class ApiClient {
+  ApiClient({http.Client? httpClient, String? baseUrl})
+      : _http = httpClient ?? http.Client(),
+        _baseUrl = baseUrl ?? ApiConfig.baseUrl;
+
+  final http.Client _http;
+  final String _baseUrl;
+
+  // ---------- Menu ----------
+
+  Future<List<Category>> getCategories() async {
+    final data = await _get('/categories/') as List;
+    return data.map((e) => Category.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<Product>> getProducts({int? categoryId, bool availableOnly = false}) async {
+    final data = await _get('/products/', {
+      if (categoryId != null) 'category_id': '$categoryId',
+      if (availableOnly) 'available_only': 'true',
+    }) as List;
+    return data.map((e) => Product.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<List<RestaurantTable>> getTables() async {
+    final data = await _get('/tables/') as List;
+    return data.map((e) => RestaurantTable.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  // ---------- Orders ----------
+
+  Future<Order> createOrder(OrderRequest request) async {
+    final data = await _send('POST', '/orders/', request.toJson());
+    return Order.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<List<Order>> getOrders({OrderStatus? status}) async {
+    final data = await _get('/orders/', {if (status != null) 'status': status.value}) as List;
+    return data.map((e) => Order.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<Order> getOrder(int id) async =>
+      Order.fromJson(await _get('/orders/$id') as Map<String, dynamic>);
+
+  Future<Order> updateOrderStatus(int id, OrderStatus status) async {
+    final data = await _send('PATCH', '/orders/$id/status', {'status': status.value});
+    return Order.fromJson(data as Map<String, dynamic>);
+  }
+
+  // ---------- HTTP helpers ----------
+
+  Uri _uri(String path, [Map<String, String>? query]) => Uri.parse('$_baseUrl$path')
+      .replace(queryParameters: (query == null || query.isEmpty) ? null : query);
+
+  Future<dynamic> _get(String path, [Map<String, String>? query]) =>
+      _run(() => _http.get(_uri(path, query), headers: {'Accept': 'application/json'}));
+
+  Future<dynamic> _send(String method, String path, Object body) => _run(() async {
+        final request = http.Request(method, _uri(path))
+          ..headers['Content-Type'] = 'application/json'
+          ..headers['Accept'] = 'application/json'
+          ..body = jsonEncode(body);
+        return http.Response.fromStream(await _http.send(request));
+      });
+
+  Future<dynamic> _run(Future<http.Response> Function() call) async {
+    final http.Response response;
+    try {
+      response = await call().timeout(ApiConfig.timeout);
+    } on TimeoutException {
+      throw const ApiException('Le serveur met trop de temps à répondre.');
+    } catch (_) {
+      throw const ApiException('Impossible de joindre le serveur. Vérifiez votre connexion.');
+    }
+
+    final body = response.body.isEmpty ? null : jsonDecode(utf8.decode(response.bodyBytes));
+    if (response.statusCode >= 200 && response.statusCode < 300) return body;
+    throw ApiException(_errorMessage(response.statusCode, body), statusCode: response.statusCode);
+  }
+
+  static String _errorMessage(int status, dynamic body) {
+    final detail = body is Map ? body['detail'] : null;
+    if (detail is String) return detail;
+    if (status == 422) return 'Certaines informations sont invalides.';
+    if (status == 503) return 'Service momentanément indisponible.';
+    return 'Erreur inattendue ($status).';
+  }
+}

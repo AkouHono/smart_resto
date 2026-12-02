@@ -4,8 +4,9 @@ Plateforme web de commande pour restaurant : le client consulte le menu numériq
 commande, le personnel suit les commandes sur un tableau de bord, et n8n envoie des
 notifications automatiques.
 
-> État actuel : **backend terminé** (API FastAPI + PostgreSQL + n8n). Le frontend Angular est la
-> prochaine étape.
+> État actuel : **backend terminé** (API FastAPI + PostgreSQL + n8n). Le frontend est réalisé en
+> **Flutter** (web + Android) au lieu d'Angular : le menu est en place, le panier et le tableau de bord
+> sont en cours.
 
 ## Architecture
 
@@ -101,6 +102,23 @@ Toutes les commandes se lancent depuis la racine du projet, sauf indication cont
    - dans les nœuds **E-mail au restaurant** et **Confirmation au client**, créer un identifiant
      **SMTP** (par exemple Gmail avec un mot de passe d'application) ;
    - remplacer `restaurant@example.com` par votre adresse, puis enregistrer et publier.
+
+## Frontend Flutter
+
+Application unique (web + Android) dans `frontend/` : parcours client (menu, panier, commande)
+et espace personnel (tableau de bord).
+
+```powershell
+cd frontend
+flutter pub get
+flutter run -d chrome --web-port 4200 --dart-define=API_URL=http://localhost:8001
+```
+
+- Le port **4200** est celui autorisé par `CORS_ORIGINS` dans `backend\.env`.
+- Émulateur Android : `--dart-define=API_URL=http://10.0.2.2:8001`.
+- Téléphone réel (même Wi-Fi) : lancez l'API avec `--host 0.0.0.0` et utilisez l'IP du PC,
+  par exemple `--dart-define=API_URL=http://192.168.1.20:8001`.
+- Tests : `flutter test`.
 
 ## Lancer l'API dans Docker (optionnel)
 
