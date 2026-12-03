@@ -2,8 +2,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-# http(s) URL, no spaces
-IMAGE_URL_PATTERN = r"^https?://\S+$"
+# External http(s) link, or a picture uploaded to this API (/media/products/...)
+IMAGE_URL_PATTERN = r"^(https?://\S+|/media/products/[A-Za-z0-9_.-]+)$"
 
 
 class ProductCreate(BaseModel):

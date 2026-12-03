@@ -14,7 +14,9 @@ COPY app ./app
 COPY migrations ./migrations
 COPY alembic.ini seed.py ./
 
-RUN useradd --create-home --uid 1000 appuser
+RUN useradd --create-home --uid 1000 appuser \
+    && mkdir -p /app/media \
+    && chown appuser:appuser /app/media
 USER appuser
 
 EXPOSE 8000

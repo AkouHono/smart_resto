@@ -24,3 +24,6 @@ Thumbs.db
 
 # Tests
 .pytest_cache/
+
+# Uploaded pictures (product photos)
+backend/media/

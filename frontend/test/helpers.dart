@@ -55,6 +55,15 @@ class FakeBackend {
     if (path == '/auth/check') return staff ? json({'status': 'ok'}) : unauthorized;
 
     if (!staff) return unauthorized;
+
+    final imageMatch = RegExp(r'^/products/(\d+)/image$').firstMatch(path);
+    if (imageMatch != null) {
+      final id = int.parse(imageMatch.group(1)!);
+      final product = products.firstWhere((p) => p['id'] == id);
+      product['image_url'] = request.method == 'POST' ? '/media/products/uploaded.jpg' : null;
+      return json(product);
+    }
+
     final body = request.body.isEmpty ? <String, dynamic>{} : jsonDecode(request.body) as Map;
 
     if (request.method == 'POST' && path == '/products/') {

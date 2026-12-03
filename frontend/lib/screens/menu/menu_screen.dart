@@ -1,19 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../config/api_config.dart';
 import '../../models/category.dart';
 import '../../models/product.dart';
 import '../../services/api_client.dart';
+import '../../theme/app_theme.dart';
+import '../../theme/category_style.dart';
 import '../../utils/format.dart';
 import '../../widgets/message_view.dart';
 import '../../widgets/product_image.dart';
 
-/// Digital menu: categories as tabs (in the order set by the manager), products below.
+/// Digital menu: a colourful header, category chips (in the order set by the manager)
+/// and the dishes of the selected category as cards with big pictures.
 /// Day 3: add "Ajouter au panier" buttons and the cart.
 class MenuScreen extends StatefulWidget {
-  const MenuScreen({super.key});
+  const MenuScreen({super.key, this.initialCategoryId});
 
   static const route = '/menu';
+
+  final int? initialCategoryId;
 
   @override
   State<MenuScreen> createState() => _MenuScreenState();
@@ -27,6 +33,7 @@ class _MenuData {
 
 class _MenuScreenState extends State<MenuScreen> {
   late Future<_MenuData> _future;
+  late int? _selectedId = widget.initialCategoryId;
 
   @override
   void initState() {
@@ -40,7 +47,11 @@ class _MenuScreenState extends State<MenuScreen> {
     return _MenuData(results[0] as List<Category>, results[1] as List<Product>);
   }
 
-  void _reload() => setState(() => _future = _load());
+  Future<void> _reload() async {
+    final future = _load();
+    setState(() => _future = future);
+    await future.catchError((_) => const _MenuData([], []));
+  }
 
   Scaffold _simple(Widget body) =>
       Scaffold(appBar: AppBar(title: const Text('Menu')), body: body);
@@ -74,29 +85,65 @@ class _MenuScreenState extends State<MenuScreen> {
           ));
         }
 
-        return DefaultTabController(
-          length: categories.length,
-          child: Scaffold(
-            appBar: AppBar(
-              title: const Text('Menu'),
-              actions: [
-                IconButton(
-                    onPressed: _reload, icon: const Icon(Icons.refresh), tooltip: 'Actualiser'),
-              ],
-              bottom: TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                tabs: [for (final c in categories) Tab(text: c.name)],
-              ),
-            ),
-            body: TabBarView(
-              children: [
-                for (final c in categories)
-                  _ProductList(
-                    category: c,
-                    products: data.products.where((p) => p.categoryId == c.id).toList(),
-                    onRefresh: () async => _reload(),
+        final selected =
+            categories.firstWhere((c) => c.id == _selectedId, orElse: () => categories.first);
+        final products = data.products.where((p) => p.categoryId == selected.id);
+        // Server order (position, name), available dishes first
+        final sorted = [
+          ...products.where((p) => p.isAvailable),
+          ...products.where((p) => !p.isAvailable),
+        ];
+
+        return Scaffold(
+          body: RefreshIndicator(
+            onRefresh: _reload,
+            edgeOffset: 200,
+            child: CustomScrollView(
+              slivers: [
+                _Header(
+                  categories: categories,
+                  selected: selected,
+                  onSelect: (c) => setState(() => _selectedId = c.id),
+                  onRefresh: _reload,
+                ),
+                if (selected.description != null)
+                  _Centered(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                      child: Text(
+                        selected.description!,
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                    ),
                   ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                  sliver: SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.crossAxisExtent;
+                      if (width < 600) {
+                        return SliverList.separated(
+                          itemCount: sorted.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 12),
+                          itemBuilder: (_, i) =>
+                              ProductCard(product: sorted[i], categoryName: selected.name),
+                        );
+                      }
+                      return SliverGrid.builder(
+                        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 340,
+                          mainAxisExtent: 340,
+                          crossAxisSpacing: 16,
+                          mainAxisSpacing: 16,
+                        ),
+                        itemCount: sorted.length,
+                        itemBuilder: (_, i) => ProductCard(
+                            product: sorted[i], categoryName: selected.name, vertical: true),
+                      );
+                    },
+                  ),
+                ),
               ],
             ),
           ),
@@ -106,39 +153,131 @@ class _MenuScreenState extends State<MenuScreen> {
   }
 }
 
-class _ProductList extends StatelessWidget {
-  const _ProductList({required this.category, required this.products, required this.onRefresh});
+/// Keeps a box sliver readable on wide screens.
+class _Centered extends StatelessWidget {
+  const _Centered({required this.child});
 
-  final Category category;
-  final List<Product> products;
-  final Future<void> Function() onRefresh;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SliverToBoxAdapter(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1100),
+            child: SizedBox(width: double.infinity, child: child),
+          ),
+        ),
+      );
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.categories,
+    required this.selected,
+    required this.onSelect,
+    required this.onRefresh,
+  });
+
+  final List<Category> categories;
+  final Category selected;
+  final ValueChanged<Category> onSelect;
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
-    // Server order (position, name), available products first
-    final sorted = [
-      ...products.where((p) => p.isAvailable),
-      ...products.where((p) => !p.isAvailable),
-    ];
     final theme = Theme.of(context);
-    return RefreshIndicator(
-      onRefresh: onRefresh,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
+    return SliverAppBar(
+      pinned: true,
+      expandedHeight: 190,
+      backgroundColor: AppColors.cocoa,
+      foregroundColor: Colors.white,
+      title: Text(ApiConfig.restaurantName,
+          style: theme.textTheme.titleLarge
+              ?.copyWith(color: Colors.white, fontWeight: FontWeight.w800)),
+      actions: [
+        IconButton(onPressed: onRefresh, icon: const Icon(Icons.refresh), tooltip: 'Actualiser'),
+      ],
+      flexibleSpace: FlexibleSpaceBar(
+        collapseMode: CollapseMode.pin,
+        background: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [AppColors.cocoa, AppColors.brandDark, AppColors.brand],
+              stops: [0, 0.65, 1],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: Stack(
             children: [
-              if (category.description != null) ...[
-                Text(category.description!,
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                const SizedBox(height: 12),
-              ],
-              for (final p in sorted) ...[
-                ProductCard(product: p),
-                const SizedBox(height: 12),
-              ],
+              Positioned(
+                right: -20,
+                top: 10,
+                child: Icon(CategoryStyle.of(selected.name).icon,
+                    size: 160, color: Colors.white.withValues(alpha: 0.08)),
+              ),
+              Positioned(
+                left: 20,
+                bottom: 76,
+                child: Text('Notre menu',
+                    style: theme.textTheme.headlineMedium?.copyWith(color: Colors.white)),
+              ),
+            ],
+          ),
+        ),
+      ),
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(64),
+        child: SizedBox(
+          height: 64,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+            itemCount: categories.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (_, i) => _CategoryChip(
+              category: categories[i],
+              selected: categories[i].id == selected.id,
+              onTap: () => onSelect(categories[i]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryChip extends StatelessWidget {
+  const _CategoryChip({required this.category, required this.selected, required this.onTap});
+
+  final Category category;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = CategoryStyle.of(category.name);
+    final fg = selected ? AppColors.brandDark : Colors.white;
+    return Material(
+      color: selected ? Colors.white : Colors.white.withValues(alpha: 0.14),
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(style.icon, size: 18, color: selected ? style.gradient.first : fg),
+              const SizedBox(width: 6),
+              Text(
+                category.name,
+                style: Theme.of(context)
+                    .textTheme
+                    .labelLarge
+                    ?.copyWith(color: fg, fontWeight: FontWeight.w700),
+              ),
             ],
           ),
         ),
@@ -147,57 +286,111 @@ class _ProductList extends StatelessWidget {
   }
 }
 
+/// One dish. Horizontal on phones, picture on top in the grid (`vertical`).
 class ProductCard extends StatelessWidget {
-  const ProductCard({super.key, required this.product});
+  const ProductCard({
+    super.key,
+    required this.product,
+    this.categoryName,
+    this.vertical = false,
+  });
 
   final Product product;
+  final String? categoryName;
+  final bool vertical;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final available = product.isAvailable;
-    return Opacity(
-      opacity: available ? 1 : 0.5,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ProductImage(url: product.imageUrl),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(product.name, style: theme.textTheme.titleMedium),
-                    if (product.description != null) ...[
-                      const SizedBox(height: 4),
-                      Text(product.description!, style: theme.textTheme.bodyMedium),
-                    ],
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 4,
-                      children: [
-                        Text(
-                          formatPrice(product.price),
-                          style: theme.textTheme.titleSmall
-                              ?.copyWith(color: theme.colorScheme.primary),
-                        ),
-                        if (!available)
-                          Text('Indisponible',
-                              style: theme.textTheme.labelLarge
-                                  ?.copyWith(color: theme.colorScheme.error)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
+
+    final name = Text(product.name,
+        maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium);
+    final description = product.description == null
+        ? null
+        : Text(
+            product.description!,
+            maxLines: vertical ? 3 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          );
+    final price = Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(100),
+          ),
+          child: Text(
+            formatPrice(product.price),
+            style: theme.textTheme.titleSmall
+                ?.copyWith(color: theme.colorScheme.onPrimaryContainer, fontWeight: FontWeight.w800),
           ),
         ),
-      ),
+        if (!available)
+          Text('Indisponible',
+              style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.error)),
+      ],
+    );
+
+    final Widget content;
+    if (vertical) {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 170,
+            width: double.infinity,
+            child: ProductImage(url: product.imageUrl, categoryName: categoryName, radius: 0),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  name,
+                  if (description != null) ...[const SizedBox(height: 4), description],
+                  const Spacer(),
+                  price,
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    } else {
+      content = Padding(
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ProductImage(url: product.imageUrl, categoryName: categoryName, size: 104, radius: 14),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 2),
+                  name,
+                  if (description != null) ...[const SizedBox(height: 4), description],
+                  const SizedBox(height: 10),
+                  price,
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Opacity(
+      opacity: available ? 1 : 0.55,
+      child: Card(clipBehavior: Clip.antiAlias, child: content),
     );
   }
 }

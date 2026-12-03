@@ -102,8 +102,12 @@ Le personnel et les gérants se connectent dans l'application (**Espace personne
 `ADMIN_API_KEY` défini dans `backend\.env`. Ce code est envoyé dans l'en-tête `X-Admin-Key`.
 
 - **Gestion du menu** : créer, modifier, ordonner et supprimer les catégories ; ajouter des plats
-  avec nom, description, prix en FCFA, photo (lien `https://`), ordre d'affichage ; les rendre
-  disponibles ou indisponibles d'un geste.
+  avec nom, description, prix en FCFA, photo, ordre d'affichage ; les rendre disponibles ou
+  indisponibles d'un geste.
+- **Photos des plats** : « Choisir une photo » (galerie ou fichier), « Prendre une photo » (appareil
+  photo, sur téléphone) ou coller un lien `https://`. Formats JPEG, PNG ou WebP, 8 Mo maximum
+  (`MAX_IMAGE_MB`). Les fichiers sont rangés dans `backend/media/products/` (`MEDIA_DIR`), servis
+  sur `/media/...`, et supprimés quand la photo est remplacée ou le plat supprimé.
 - Un plat déjà commandé ne peut pas être supprimé (historique des commandes) : on le rend indisponible.
 - Une catégorie ne peut être supprimée que si elle est vide.
 - Sans code (`ADMIN_API_KEY` vide), les routes ne sont pas protégées : réservé au développement.
@@ -140,6 +144,8 @@ flutter run -d chrome --web-port 4200 --dart-define=API_URL=http://localhost:800
 - Émulateur Android : `--dart-define=API_URL=http://10.0.2.2:8001`.
 - Téléphone réel (même Wi-Fi) : lancez l'API avec `--host 0.0.0.0` et utilisez l'IP du PC,
   par exemple `--dart-define=API_URL=http://192.168.1.20:8001`.
+- Nom affiché sur l'accueil : `--dart-define=RESTAURANT_NAME="Chez Ama"`.
+- Sans photo, chaque plat s'affiche avec un dégradé et une icône selon sa catégorie.
 - Tests : `flutter test`.
 
 ## Lancer l'API dans Docker (optionnel)
@@ -151,6 +157,7 @@ docker compose --profile api up -d --build
 L'API est alors servie sur http://localhost:8001 et appelle n8n via le réseau Docker.
 N'utilisez pas en même temps l'API locale (uvicorn) et l'API Docker : elles prennent le même port.
 Pour remplir la base depuis le conteneur : `docker exec restaurant-api python seed.py`.
+Les photos des plats sont gardées dans le volume Docker `restaurant_media`.
 
 ## Tests
 
@@ -180,6 +187,8 @@ Documentation interactive : http://localhost:8001/docs
 | POST | `/products/` | 🔒 Gérant | Créer un produit |
 | PATCH | `/products/{id}` | 🔒 Gérant | Modifier prix, disponibilité, description, photo, ordre… |
 | DELETE | `/products/{id}` | 🔒 Gérant | Supprimer un produit jamais commandé (409 sinon) |
+| POST | `/products/{id}/image` | 🔒 Gérant | Envoyer la photo (multipart, champ `file`) |
+| DELETE | `/products/{id}/image` | 🔒 Gérant | Retirer la photo |
 | GET | `/tables/` | Client | Liste des tables |
 | GET | `/tables/{id}` | Client | Une table |
 | POST | `/tables/` | 🔒 Gérant | Créer une table |

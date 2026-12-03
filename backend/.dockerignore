@@ -9,3 +9,4 @@ tests/
 test_db.py
 Dockerfile
 .dockerignore
+media/

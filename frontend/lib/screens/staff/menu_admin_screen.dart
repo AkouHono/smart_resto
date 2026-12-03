@@ -263,7 +263,7 @@ class _MenuAdminScreenState extends State<MenuAdminScreen> {
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            leading: ProductImage(url: product.imageUrl, size: 52),
+            leading: ProductImage(url: product.imageUrl, categoryName: category.name, size: 52),
             title: Text(product.name,
                 style: product.isAvailable
                     ? null

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.database.database import get_db
@@ -7,6 +7,7 @@ from app.models.order_item import OrderItem
 from app.models.product import Product
 from app.schemas.product import ProductCreate, ProductResponse, ProductUpdate
 from app.security import require_staff
+from app.services import media_service
 
 router = APIRouter(prefix="/products", tags=["Products"])
 staff_only = [Depends(require_staff)]
@@ -73,10 +74,46 @@ def update_product(product_id: int, payload: ProductUpdate, db: Session = Depend
     if "category_id" in changes:
         _ensure_category_exists(db, changes["category_id"])
 
+    old_image = product.image_url
     for field, value in changes.items():
         setattr(product, field, value)
     db.commit()
     db.refresh(product)
+    if old_image != product.image_url:
+        media_service.delete_local_image(old_image)
+    return product
+
+
+@router.post("/{product_id}/image", response_model=ProductResponse, dependencies=staff_only)
+async def upload_product_image(
+    product_id: int,
+    file: UploadFile = File(description="Photo JPEG, PNG ou WebP"),
+    db: Session = Depends(get_db),
+):
+    """Manager: upload the product picture (replaces the previous one)."""
+    product = _get_or_404(db, product_id)
+    new_url = await media_service.save_product_image(file)
+    old_image = product.image_url
+    product.image_url = new_url
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        media_service.delete_local_image(new_url)
+        raise
+    db.refresh(product)
+    media_service.delete_local_image(old_image)
+    return product
+
+
+@router.delete("/{product_id}/image", response_model=ProductResponse, dependencies=staff_only)
+def delete_product_image(product_id: int, db: Session = Depends(get_db)):
+    product = _get_or_404(db, product_id)
+    old_image = product.image_url
+    product.image_url = None
+    db.commit()
+    db.refresh(product)
+    media_service.delete_local_image(old_image)
     return product
 
 
@@ -89,5 +126,7 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
             status.HTTP_409_CONFLICT,
             "Ce produit figure dans des commandes passées : rendez-le indisponible au lieu de le supprimer.",
         )
+    image = product.image_url
     db.delete(product)
     db.commit()
+    media_service.delete_local_image(image)

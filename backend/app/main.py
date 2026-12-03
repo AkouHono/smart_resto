@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
@@ -78,6 +79,10 @@ async def database_unavailable_handler(_: Request, exc: OperationalError):
         content={"detail": "Database unavailable, please try again later."},
     )
 
+
+# Uploaded pictures (product photos). CORS applies too, so Flutter web can display them.
+core_config.MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/media", StaticFiles(directory=core_config.MEDIA_DIR), name="media")
 
 app.include_router(category_router)
 app.include_router(product_router)

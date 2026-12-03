@@ -1,4 +1,5 @@
 import os
+import tempfile
 
 # Must be set before the app is imported: tests run on an in-memory SQLite database.
 os.environ["DATABASE_URL"] = "sqlite://"
@@ -8,6 +9,8 @@ os.environ["N8N_WEBHOOK_URL"] = ""
 os.environ["RUN_MIGRATIONS"] = "false"
 # Routes are open by default in tests; test_menu_admin.py enables the staff code.
 os.environ["ADMIN_API_KEY"] = ""
+# Uploaded pictures go to a throwaway folder
+os.environ["MEDIA_DIR"] = tempfile.mkdtemp(prefix="resto-media-")
 
 import pytest
 from fastapi.testclient import TestClient

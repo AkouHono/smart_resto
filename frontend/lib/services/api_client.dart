@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../config/api_config.dart';
 import '../models/category.dart';
@@ -80,6 +81,32 @@ class ApiClient {
 
   Future<void> deleteProduct(int id) => _send('DELETE', '/products/$id');
 
+  /// Uploads the product picture (JPEG, PNG or WebP). Replaces the previous one.
+  Future<Product> uploadProductImage(int id, List<int> bytes, String filename) async {
+    final data = await _run(() async {
+      final request = http.MultipartRequest('POST', _uri('/products/$id/image'))
+        ..headers.addAll(_headers())
+        ..files.add(http.MultipartFile.fromBytes(
+          'file',
+          bytes,
+          filename: filename,
+          contentType: _imageMediaType(filename),
+        ));
+      return http.Response.fromStream(await _http.send(request));
+    }, timeout: const Duration(seconds: 60));
+    return Product.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<Product> deleteProductImage(int id) async =>
+      Product.fromJson(await _send('DELETE', '/products/$id/image') as Map<String, dynamic>);
+
+  static MediaType _imageMediaType(String filename) {
+    final name = filename.toLowerCase();
+    if (name.endsWith('.png')) return MediaType('image', 'png');
+    if (name.endsWith('.webp')) return MediaType('image', 'webp');
+    return MediaType('image', 'jpeg');
+  }
+
   // ---------- Orders ----------
 
   Future<Order> createOrder(OrderRequest request) async {
@@ -124,10 +151,10 @@ class ApiClient {
         return http.Response.fromStream(await _http.send(request));
       });
 
-  Future<dynamic> _run(Future<http.Response> Function() call) async {
+  Future<dynamic> _run(Future<http.Response> Function() call, {Duration? timeout}) async {
     final http.Response response;
     try {
-      response = await call().timeout(ApiConfig.timeout);
+      response = await call().timeout(timeout ?? ApiConfig.timeout);
     } on TimeoutException {
       throw const ApiException('Le serveur met trop de temps à répondre.');
     } catch (_) {

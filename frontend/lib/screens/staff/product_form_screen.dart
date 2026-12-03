@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/category.dart';
@@ -35,7 +37,13 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late final _description = TextEditingController(text: widget.product?.description);
   late final _price = TextEditingController(
       text: widget.product == null ? '' : widget.product!.price.round().toString());
-  late final _imageUrl = TextEditingController(text: widget.product?.imageUrl);
+  // An https link pasted by the manager (a photo uploaded to the API is kept in _uploadedUrl).
+  late final _imageUrl = TextEditingController(
+      text: _isLocal(widget.product?.imageUrl) ? null : widget.product?.imageUrl);
+  late String? _uploadedUrl =
+      _isLocal(widget.product?.imageUrl) ? widget.product!.imageUrl : null;
+  Uint8List? _pickedBytes;
+  String? _pickedName;
   late final _position =
       TextEditingController(text: '${widget.product?.position ?? widget.nextPosition}');
   late int _categoryId =
@@ -44,6 +52,42 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   bool _saving = false;
 
   bool get _editing => widget.product != null;
+
+  static bool _isLocal(String? url) => url != null && url.startsWith('/media/');
+
+  /// URL saved with the form: a pasted link wins over the previously uploaded photo.
+  String? get _savedUrl {
+    final link = _imageUrl.text.trim();
+    return link.isNotEmpty ? link : _uploadedUrl;
+  }
+
+  Future<void> _pick(ImageSource source) async {
+    try {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 85,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _pickedBytes = bytes;
+        _pickedName = file.name.isEmpty ? 'photo.jpg' : file.name;
+        _imageUrl.clear();
+      });
+    } catch (_) {
+      if (mounted) showSnack(context, 'Impossible d\'ouvrir la photo.', error: true);
+    }
+  }
+
+  void _removePhoto() => setState(() {
+        _pickedBytes = null;
+        _pickedName = null;
+        _uploadedUrl = null;
+        _imageUrl.clear();
+      });
 
   @override
   void dispose() {
@@ -70,16 +114,26 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       price: int.parse(_price.text),
       categoryId: _categoryId,
       isAvailable: _available,
-      imageUrl: _imageUrl.text,
+      imageUrl: _savedUrl,
       position: int.parse(_position.text),
     );
     setState(() => _saving = true);
     final api = context.read<ApiClient>();
     try {
-      if (_editing) {
-        await api.updateProduct(widget.product!.id, input);
-      } else {
-        await api.createProduct(input);
+      final product = _editing
+          ? await api.updateProduct(widget.product!.id, input)
+          : await api.createProduct(input);
+      if (_pickedBytes != null) {
+        try {
+          await api.uploadProductImage(product.id, _pickedBytes!, _pickedName!);
+        } on ApiException catch (e) {
+          // The dish itself is saved; only the photo failed.
+          if (!mounted) return;
+          showSnack(context, 'Plat enregistré, mais la photo n\'a pas été envoyée : ${e.message}',
+              error: true);
+          Navigator.pop(context, true);
+          return;
+        }
       }
       if (!mounted) return;
       showSnack(context, _editing ? '« ${input.name} » enregistré' : '« ${input.name} » ajouté au menu');
@@ -195,30 +249,38 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   ],
                 ),
                 gap,
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _imageUrl,
-                        keyboardType: TextInputType.url,
-                        decoration: const InputDecoration(
-                          labelText: 'Lien de la photo (facultatif)',
-                          hintText: 'https://…',
-                          border: OutlineInputBorder(),
-                        ),
-                        onChanged: (_) => setState(() {}),
-                        validator: (v) {
-                          final value = v?.trim() ?? '';
-                          if (value.isEmpty) return null;
-                          final ok = RegExp(r'^https?://\S+$').hasMatch(value);
-                          return ok ? null : 'Lien invalide (doit commencer par https://)';
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    ProductImage(url: _imageUrl.text.trim(), size: 56),
-                  ],
+                _PhotoSection(
+                  pickedBytes: _pickedBytes,
+                  url: _savedUrl,
+                  categoryName: widget.categories
+                      .where((c) => c.id == _categoryId)
+                      .map((c) => c.name)
+                      .firstOrNull,
+                  onGallery: _saving ? null : () => _pick(ImageSource.gallery),
+                  onCamera: _saving ? null : () => _pick(ImageSource.camera),
+                  onRemove: (_saving || (_pickedBytes == null && _savedUrl == null))
+                      ? null
+                      : _removePhoto,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _imageUrl,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Ou coller le lien d\'une photo (facultatif)',
+                    hintText: 'https://…',
+                    prefixIcon: Icon(Icons.link),
+                  ),
+                  onChanged: (_) => setState(() {
+                    _pickedBytes = null;
+                    _pickedName = null;
+                  }),
+                  validator: (v) {
+                    final value = v?.trim() ?? '';
+                    if (value.isEmpty) return null;
+                    final ok = RegExp(r'^https?://\S+$').hasMatch(value);
+                    return ok ? null : 'Lien invalide (doit commencer par https://)';
+                  },
                 ),
                 gap,
                 TextFormField(
@@ -258,6 +320,76 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Big preview of the dish photo with the choose / take / remove buttons.
+class _PhotoSection extends StatelessWidget {
+  const _PhotoSection({
+    required this.pickedBytes,
+    required this.url,
+    required this.categoryName,
+    required this.onGallery,
+    required this.onCamera,
+    required this.onRemove,
+  });
+
+  final Uint8List? pickedBytes;
+  final String? url;
+  final String? categoryName;
+  final VoidCallback? onGallery;
+  final VoidCallback? onCamera;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Photo du plat', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        AspectRatio(
+          aspectRatio: 16 / 9,
+          child: pickedBytes != null
+              ? ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Image.memory(pickedBytes!, fit: BoxFit.cover),
+                )
+              : ProductImage(url: url, categoryName: categoryName),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: onGallery,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const Text('Choisir une photo'),
+            ),
+            // The camera is only offered on phones (on the web the picker opens files anyway).
+            if (!kIsWeb)
+              FilledButton.tonalIcon(
+                onPressed: onCamera,
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: const Text('Prendre une photo'),
+              ),
+            TextButton.icon(
+              onPressed: onRemove,
+              icon: const Icon(Icons.hide_image_outlined),
+              label: const Text('Retirer la photo'),
+            ),
+          ],
+        ),
+        if (pickedBytes != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('La photo sera envoyée à l\'enregistrement.',
+                style: theme.textTheme.bodySmall),
+          ),
+      ],
     );
   }
 }

@@ -55,7 +55,10 @@ services:
       ADMIN_API_KEY: ${ADMIN_API_KEY:-}
     ports:
       - "8001:8000"
+    volumes:
+      - restaurant_media:/app/media
 
 volumes:
   postgres_data:
   restaurant_n8n_data:
+  restaurant_media:

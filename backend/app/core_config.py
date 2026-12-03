@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -23,6 +24,10 @@ CORS_ORIGIN_REGEX = os.getenv(
 
 # true: apply Alembic migrations at startup. false: create_all (used by the tests).
 RUN_MIGRATIONS = os.getenv("RUN_MIGRATIONS", "true").lower() == "true"
+
+# Uploaded pictures, served by the API under /media
+MEDIA_DIR = Path(os.getenv("MEDIA_DIR", Path(__file__).resolve().parents[1] / "media"))
+MAX_IMAGE_MB = float(os.getenv("MAX_IMAGE_MB", "8"))
 
 # Manager code required for menu/table changes (X-Admin-Key header).
 # Empty = no protection (development only).
