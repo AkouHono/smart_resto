@@ -7,7 +7,9 @@ import '../models/product.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../theme/category_style.dart';
+import '../theme/motion.dart';
 import '../utils/format.dart';
+import '../widgets/order_story.dart';
 import '../widgets/product_image.dart';
 import 'menu/menu_screen.dart';
 import 'staff/staff_login_screen.dart';
@@ -51,8 +53,8 @@ class _HomeScreenState extends State<HomeScreen> {
           final categories = data == null
               ? const <Category>[]
               : data.categories
-                  .where((c) => data.products.any((p) => p.categoryId == c.id))
-                  .toList();
+                    .where((c) => data.products.any((p) => p.categoryId == c.id))
+                    .toList();
           final featured = data == null ? const <Product>[] : _featured(data);
           final categoryNames = {for (final c in categories) c.id: c.name};
 
@@ -130,7 +132,97 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final wide = MediaQuery.sizeOf(context).width > 720;
+    final width = MediaQuery.sizeOf(context).width;
+    final wide = width >= 900;
+
+    final message = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Reveal(
+          order: 0,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: AppColors.gold.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(100),
+              border: Border.all(color: AppColors.gold.withValues(alpha: 0.4)),
+            ),
+            child: Text(
+              'Commande à table · Cuisine · WhatsApp',
+              style: theme.textTheme.labelLarge?.copyWith(color: AppColors.gold),
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        Reveal(
+          order: 1,
+          child: Text(
+            ApiConfig.restaurantName,
+            style: (wide ? theme.textTheme.displayMedium : theme.textTheme.displaySmall)?.copyWith(
+              color: Colors.white,
+              fontWeight: FontWeight.w900,
+              height: 1.05,
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Reveal(
+          order: 2,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Text(
+              'Commandez depuis votre table en quelques secondes. La cuisine reçoit '
+              'tout de suite, et vous êtes prévenu sur WhatsApp quand c\'est prêt.',
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: Colors.white.withValues(alpha: 0.85),
+                fontWeight: FontWeight.w400,
+                height: 1.45,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 28),
+        Reveal(
+          order: 3,
+          child: _PulsingButton(
+            child: FilledButton.icon(
+              onPressed: onOrder,
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: AppColors.brandDark,
+                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
+                elevation: 6,
+                shadowColor: Colors.black45,
+              ),
+              icon: const Icon(Icons.restaurant),
+              label: const Text('Voir le menu et commander'),
+            ),
+          ),
+        ),
+        const SizedBox(height: 22),
+        const Reveal(
+          order: 4,
+          child: Wrap(
+            spacing: 18,
+            runSpacing: 8,
+            children: [
+              _Perk(Icons.bolt, 'Rapide'),
+              _Perk(Icons.table_restaurant, 'Servi à votre table'),
+              _Perk(Icons.chat, 'Suivi par WhatsApp'),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final story = Reveal(
+      order: 2,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: const OrderStory(),
+      ),
+    );
+
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -144,17 +236,34 @@ class _Hero extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
-          // Decorative food icons in the background
-          const Positioned(right: -30, top: 30, child: _BigIcon(Icons.ramen_dining, 200)),
-          const Positioned(right: 140, bottom: -40, child: _BigIcon(Icons.local_pizza, 120)),
-          const Positioned(left: -24, bottom: 40, child: _BigIcon(Icons.local_cafe, 90)),
+          // Decorative food icons slowly floating in the background
+          const Positioned(
+            left: -30,
+            top: 120,
+            child: _FloatingIcon(Icons.ramen_dining, 170, phase: 0),
+          ),
+          const Positioned(
+            right: 40,
+            bottom: -30,
+            child: _FloatingIcon(Icons.local_pizza, 120, phase: 0.4),
+          ),
+          const Positioned(
+            left: 260,
+            bottom: 20,
+            child: _FloatingIcon(Icons.local_cafe, 80, phase: 0.7),
+          ),
+          const Positioned(
+            right: -20,
+            top: 10,
+            child: _FloatingIcon(Icons.icecream, 110, phase: 0.2),
+          ),
           SafeArea(
             bottom: false,
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 960),
+                constraints: const BoxConstraints(maxWidth: 1100),
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(24, 8, 24, wide ? 64 : 40),
+                  padding: EdgeInsets.fromLTRB(24, 8, 24, wide ? 56 : 32),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -172,67 +281,32 @@ class _Hero extends StatelessWidget {
                           const SizedBox(width: 12),
                           Flexible(
                             child: TextButton.icon(
-                              onPressed: () =>
-                                  Navigator.pushNamed(context, StaffLoginScreen.route),
+                              onPressed: () => Navigator.pushNamed(context, StaffLoginScreen.route),
                               style: TextButton.styleFrom(foregroundColor: Colors.white70),
                               icon: const Icon(Icons.lock_outline, size: 18),
-                              label: const Text('Espace personnel',
-                                  maxLines: 1, overflow: TextOverflow.ellipsis),
+                              label: const Text(
+                                'Espace personnel',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                      SizedBox(height: wide ? 56 : 32),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: AppColors.gold.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(100),
-                        ),
-                        child: Text('Bienvenue',
-                            style: theme.textTheme.labelLarge?.copyWith(color: AppColors.gold)),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        ApiConfig.restaurantName,
-                        style: (wide ? theme.textTheme.displayMedium : theme.textTheme.displaySmall)
-                            ?.copyWith(color: Colors.white, fontWeight: FontWeight.w900),
-                      ),
-                      const SizedBox(height: 12),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 520),
-                        child: Text(
-                          'Des plats savoureux, préparés avec soin. Commandez depuis votre table, '
-                          'on s\'occupe du reste.',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                              color: Colors.white.withValues(alpha: 0.85),
-                              fontWeight: FontWeight.w400,
-                              height: 1.4),
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      FilledButton.icon(
-                        onPressed: onOrder,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: AppColors.brandDark,
-                          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 20),
-                          elevation: 6,
-                          shadowColor: Colors.black45,
-                        ),
-                        icon: const Icon(Icons.restaurant),
-                        label: const Text('Voir le menu et commander'),
-                      ),
-                      const SizedBox(height: 20),
-                      const Wrap(
-                        spacing: 18,
-                        runSpacing: 8,
-                        children: [
-                          _Perk(Icons.bolt, 'Rapide'),
-                          _Perk(Icons.table_restaurant, 'Servi à votre table'),
-                          _Perk(Icons.chat, 'Suivi par WhatsApp'),
-                        ],
-                      ),
+                      SizedBox(height: wide ? 40 : 24),
+                      if (wide)
+                        Row(
+                          children: [
+                            Expanded(child: message),
+                            const SizedBox(width: 48),
+                            SizedBox(width: 460, child: story),
+                          ],
+                        )
+                      else ...[
+                        message,
+                        const SizedBox(height: 36),
+                        Center(child: story),
+                      ],
                     ],
                   ),
                 ),
@@ -245,15 +319,112 @@ class _Hero extends StatelessWidget {
   }
 }
 
-class _BigIcon extends StatelessWidget {
-  const _BigIcon(this.icon, this.size);
+/// Background icon drifting up and down.
+class _FloatingIcon extends StatefulWidget {
+  const _FloatingIcon(this.icon, this.size, {required this.phase});
 
   final IconData icon;
   final double size;
+  final double phase;
 
   @override
-  Widget build(BuildContext context) =>
-      Icon(icon, size: size, color: Colors.white.withValues(alpha: 0.07));
+  State<_FloatingIcon> createState() => _FloatingIconState();
+}
+
+class _FloatingIconState extends State<_FloatingIcon> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 6),
+    value: widget.phase,
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (loopsAllowed(context)) {
+      if (!_controller.isAnimating) _controller.repeat(reverse: true);
+    } else {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final v = Curves.easeInOut.transform(_controller.value);
+        return Transform.translate(
+          offset: Offset(0, -14 + 28 * v),
+          child: Transform.rotate(angle: 0.12 * (v - 0.5), child: child),
+        );
+      },
+      child: Icon(widget.icon, size: widget.size, color: Colors.white.withValues(alpha: 0.07)),
+    );
+  }
+}
+
+/// Soft glowing halo behind the main button to draw the eye.
+class _PulsingButton extends StatefulWidget {
+  const _PulsingButton({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PulsingButton> createState() => _PulsingButtonState();
+}
+
+class _PulsingButtonState extends State<_PulsingButton> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (loopsAllowed(context)) {
+      if (!_controller.isAnimating) _controller.repeat();
+    } else {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final v = _controller.value;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.gold.withValues(alpha: 0.45 * (1 - v)),
+                blurRadius: 4 + 24 * v,
+                spreadRadius: 10 * v,
+              ),
+            ],
+          ),
+          child: child,
+        );
+      },
+      child: widget.child,
+    );
+  }
 }
 
 class _Perk extends StatelessWidget {
@@ -269,11 +440,12 @@ class _Perk extends StatelessWidget {
       children: [
         Icon(icon, size: 18, color: AppColors.gold),
         const SizedBox(width: 6),
-        Text(label,
-            style: Theme.of(context)
-                .textTheme
-                .bodyMedium
-                ?.copyWith(color: Colors.white.withValues(alpha: 0.9))),
+        Text(
+          label,
+          style: Theme.of(
+            context,
+          ).textTheme.bodyMedium?.copyWith(color: Colors.white.withValues(alpha: 0.9)),
+        ),
       ],
     );
   }
@@ -353,10 +525,10 @@ class _CategoryTile extends StatelessWidget {
                   category.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(color: Colors.white, fontWeight: FontWeight.w800),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ],
             ),
@@ -393,8 +565,12 @@ class _FeaturedCard extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-                child: Text(product.name,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
+                child: Text(
+                  product.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium,
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 2, 14, 0),
@@ -402,15 +578,18 @@ class _FeaturedCard extends StatelessWidget {
                   product.description ?? categoryName ?? '',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               const Spacer(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                child: Text(formatPrice(product.price),
-                    style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.primary)),
+                child: Text(
+                  formatPrice(product.price),
+                  style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.primary),
+                ),
               ),
             ],
           ),
@@ -453,9 +632,12 @@ class _Steps extends StatelessWidget {
                     children: [
                       Text('${i + 1}. $title', style: theme.textTheme.titleMedium),
                       const SizedBox(height: 4),
-                      Text(text,
-                          style: theme.textTheme.bodyMedium
-                              ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                      Text(
+                        text,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -471,7 +653,8 @@ class _Steps extends StatelessWidget {
           if (constraints.maxWidth < 720) {
             return Column(
               children: [
-                for (final c in cards) Padding(padding: const EdgeInsets.only(bottom: 12), child: c),
+                for (final c in cards)
+                  Padding(padding: const EdgeInsets.only(bottom: 12), child: c),
               ],
             );
           }
