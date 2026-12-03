@@ -4,11 +4,18 @@ from sqlalchemy.orm import Session
 from app.database.database import get_db
 from app.models.restaurant_table import RestaurantTable
 from app.schemas.restaurant_table import TableCreate, TableResponse, TableUpdate
+from app.security import require_staff
 
 router = APIRouter(prefix="/tables", tags=["Tables"])
+staff_only = [Depends(require_staff)]
 
 
-@router.post("/", response_model=TableResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/",
+    response_model=TableResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=staff_only,
+)
 def create_table(table: TableCreate, db: Session = Depends(get_db)):
     exists = (
         db.query(RestaurantTable)
@@ -37,7 +44,7 @@ def get_table(table_id: int, db: Session = Depends(get_db)):
     return table
 
 
-@router.patch("/{table_id}", response_model=TableResponse)
+@router.patch("/{table_id}", response_model=TableResponse, dependencies=staff_only)
 def update_table(table_id: int, payload: TableUpdate, db: Session = Depends(get_db)):
     table = db.get(RestaurantTable, table_id)
     if not table:

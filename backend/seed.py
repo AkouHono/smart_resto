@@ -38,6 +38,13 @@ MENU: dict[str, list[tuple[str, str, int, bool]]] = {
     ],
 }
 
+CATEGORY_DESCRIPTIONS = {
+    "Entrées": "Pour bien commencer le repas.",
+    "Plats": "Nos spécialités, préparées à la commande.",
+    "Boissons": "Jus maison et boissons fraîches.",
+    "Desserts": "Une touche sucrée pour finir.",
+}
+
 # (table_number, capacity)
 TABLES = [(1, 2), (2, 2), (3, 4), (4, 4), (5, 4), (6, 6), (7, 6), (8, 4)]
 
@@ -52,21 +59,24 @@ def reset(db) -> None:
 def seed(db) -> None:
     created = updated = 0
 
-    for category_name, products in MENU.items():
+    for category_index, (category_name, products) in enumerate(MENU.items()):
         category = db.query(Category).filter_by(name=category_name).first()
         if not category:
             category = Category(name=category_name)
             db.add(category)
-            db.flush()
             created += 1
+        category.description = CATEGORY_DESCRIPTIONS.get(category_name)
+        category.position = (category_index + 1) * 10  # gaps leave room to insert later
+        db.flush()
 
-        for name, description, price, available in products:
+        for product_index, (name, description, price, available) in enumerate(products):
             product = db.query(Product).filter_by(name=name).first()
             values = {
                 "description": description,
                 "price": Decimal(price),
                 "category_id": category.id,
                 "is_available": available,
+                "position": (product_index + 1) * 10,
             }
             if product:
                 for field, value in values.items():

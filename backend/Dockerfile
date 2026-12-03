@@ -11,7 +11,8 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY app ./app
-COPY seed.py .
+COPY migrations ./migrations
+COPY alembic.ini seed.py ./
 
 RUN useradd --create-home --uid 1000 appuser
 USER appuser

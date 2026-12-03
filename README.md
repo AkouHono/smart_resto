@@ -86,7 +86,29 @@ Toutes les commandes se lancent depuis la racine du projet, sauf indication cont
    ```
 
    Le port 8000 n'est pas utilisé, car il est souvent déjà pris par un autre service.
-   Les tables sont créées automatiquement au démarrage.
+   Au démarrage, l'API applique les **migrations Alembic** (`backend/migrations/`) : la base est
+   créée ou mise à jour automatiquement, sans perte de données. Une base créée avant Alembic est
+   reconnue et mise à niveau.
+
+   Après une modification d'un modèle (`app/models/`), créer une migration :
+
+   ```powershell
+   venv\Scripts\python -m alembic revision --autogenerate -m "description du changement"
+   ```
+
+## Espace personnel et code d'accès
+
+Le personnel et les gérants se connectent dans l'application (**Espace personnel**) avec le code
+`ADMIN_API_KEY` défini dans `backend\.env`. Ce code est envoyé dans l'en-tête `X-Admin-Key`.
+
+- **Gestion du menu** : créer, modifier, ordonner et supprimer les catégories ; ajouter des plats
+  avec nom, description, prix en FCFA, photo (lien `https://`), ordre d'affichage ; les rendre
+  disponibles ou indisponibles d'un geste.
+- Un plat déjà commandé ne peut pas être supprimé (historique des commandes) : on le rend indisponible.
+- Une catégorie ne peut être supprimée que si elle est vide.
+- Sans code (`ADMIN_API_KEY` vide), les routes ne sont pas protégées : réservé au développement.
+- Ce code unique est une protection minimale de MVP : des comptes individuels avec rôles devront
+  le remplacer avant une utilisation réelle.
 
 6. **Configurer n8n** (une seule fois) — depuis la racine du projet :
 
@@ -94,14 +116,14 @@ Toutes les commandes se lancent depuis la racine du projet, sauf indication cont
    powershell -ExecutionPolicy Bypass -File n8n\setup-n8n.ps1
    ```
 
-   Le script crée l'identifiant « Restaurant webhook secret » à partir de `.env`, importe le
-   workflow `n8n/workflows/new-order-notification.json`, le publie et redémarre n8n.
+   Le script crée l'identifiant « Restaurant webhook secret » à partir de `.env`, importe les
+   workflows, publie **Smart Restaurant - Notifications WhatsApp** et redémarre n8n.
 
-   Il reste à faire à la main sur http://localhost:5678 (créez le compte propriétaire à la première visite) :
-   - ouvrir le workflow **Smart Restaurant - Notifications commandes** ;
-   - dans les nœuds **E-mail au restaurant** et **Confirmation au client**, créer un identifiant
-     **SMTP** (par exemple Gmail avec un mot de passe d'application) ;
-   - remplacer `restaurant@example.com` par votre adresse, puis enregistrer et publier.
+   Il reste à configurer WhatsApp Business (compte Meta, 3 modèles de messages, identifiants
+   dans n8n) : suivez le guide **[n8n/WHATSAPP.md](n8n/WHATSAPP.md)**.
+
+   Variante e-mail (SMTP) : workflow **Smart Restaurant - Notifications commandes**, sur
+   `/webhook/new-order-email`, importé mais non publié.
 
 ## Frontend Flutter
 
@@ -114,7 +136,7 @@ flutter pub get
 flutter run -d chrome --web-port 4200 --dart-define=API_URL=http://localhost:8001
 ```
 
-- Le port **4200** est celui autorisé par `CORS_ORIGINS` dans `backend\.env`.
+- En développement, l'API accepte Flutter web sur n'importe quel port local (`CORS_ORIGIN_REGEX`).
 - Émulateur Android : `--dart-define=API_URL=http://10.0.2.2:8001`.
 - Téléphone réel (même Wi-Fi) : lancez l'API avec `--host 0.0.0.0` et utilisez l'IP du PC,
   par exemple `--dart-define=API_URL=http://192.168.1.20:8001`.
@@ -144,27 +166,32 @@ PostgreSQL ne sont nécessaires.
 
 Documentation interactive : http://localhost:8001/docs
 
+🔒 = code d'accès personnel requis (en-tête `X-Admin-Key`), réponse **401** sinon.
+
 | Méthode | URL | Rôle | Description |
 |---|---|---|---|
-| GET | `/categories/` | Client | Liste des catégories |
+| GET | `/categories/` | Client | Catégories, dans l'ordre du menu |
 | GET | `/categories/{id}` | Client | Une catégorie |
-| POST | `/categories/` | Admin | Créer une catégorie |
-| PATCH | `/categories/{id}` | Admin | Renommer une catégorie |
-| GET | `/products/?category_id=&available_only=` | Client | Menu, filtrable |
+| POST | `/categories/` | 🔒 Gérant | Créer une catégorie (nom, description, ordre) |
+| PATCH | `/categories/{id}` | 🔒 Gérant | Modifier une catégorie |
+| DELETE | `/categories/{id}` | 🔒 Gérant | Supprimer une catégorie vide (409 sinon) |
+| GET | `/products/?category_id=&available_only=` | Client | Menu, dans l'ordre, filtrable |
 | GET | `/products/{id}` | Client | Un produit |
-| POST | `/products/` | Admin | Créer un produit |
-| PATCH | `/products/{id}` | Admin | Modifier prix, disponibilité, nom… |
-| GET | `/tables/` | Client / Admin | Liste des tables |
-| GET | `/tables/{id}` | Client / Admin | Une table |
-| POST | `/tables/` | Admin | Créer une table |
-| PATCH | `/tables/{id}` | Admin | Modifier capacité ou disponibilité |
-| GET | `/customers/` | Admin | Liste des clients |
-| GET | `/customers/{id}` | Admin | Un client |
-| POST | `/customers/` | Admin | Créer un client |
+| POST | `/products/` | 🔒 Gérant | Créer un produit |
+| PATCH | `/products/{id}` | 🔒 Gérant | Modifier prix, disponibilité, description, photo, ordre… |
+| DELETE | `/products/{id}` | 🔒 Gérant | Supprimer un produit jamais commandé (409 sinon) |
+| GET | `/tables/` | Client | Liste des tables |
+| GET | `/tables/{id}` | Client | Une table |
+| POST | `/tables/` | 🔒 Gérant | Créer une table |
+| PATCH | `/tables/{id}` | 🔒 Gérant | Modifier capacité ou disponibilité |
+| GET | `/customers/` | 🔒 Personnel | Liste des clients |
+| GET | `/customers/{id}` | 🔒 Personnel | Un client |
+| POST | `/customers/` | 🔒 Personnel | Créer un client |
 | **POST** | **`/orders/`** | **Client** | **Passer une commande** |
-| GET | `/orders/?status=` | Personnel | Liste des commandes, filtrable par statut |
-| GET | `/orders/{id}` | Personnel | Détail d'une commande |
-| PATCH | `/orders/{id}/status` | Personnel | Changer le statut |
+| GET | `/orders/?status=` | 🔒 Personnel | Liste des commandes, filtrable par statut |
+| GET | `/orders/{id}` | 🔒 Personnel | Détail d'une commande |
+| PATCH | `/orders/{id}/status` | 🔒 Personnel | Changer le statut |
+| GET | `/auth/check` | 🔒 Personnel | Vérifier le code d'accès |
 | GET | `/health` | — | L'API répond |
 | GET | `/health/db` | — | La base répond (503 sinon) |
 
@@ -201,8 +228,8 @@ L'API envoie un `POST` à `N8N_WEBHOOK_URL`, avec l'en-tête `X-Webhook-Secret`,
 
 | Événement | Quand |
 |---|---|
-| `order.created` | Nouvelle commande → e-mail au restaurant + confirmation au client s'il a donné un e-mail |
-| `order.status_changed` | Changement de statut (reçu par n8n, non utilisé pour l'instant) |
+| `order.created` | Nouvelle commande → WhatsApp au restaurant + confirmation WhatsApp au client |
+| `order.status_changed` | Changement de statut → WhatsApp au client quand la commande est **prête** |
 
 Contenu envoyé : `event`, `order_id`, `status`, `total_amount`, `created_at`, `updated_at`,
 `customer {name, phone, email}`, `table_number`, `items [{product_name, quantity, unit_price, subtotal}]`.
@@ -214,7 +241,7 @@ Laisser `N8N_WEBHOOK_URL` vide dans `backend\.env` désactive les notifications.
 1. `docker compose up -d`, puis lancer l'API (étape 5) et remplir la base avec `seed.py`.
 2. Sur http://localhost:8001/docs, appeler `GET /products/` et `GET /tables/` pour récupérer des identifiants.
 3. Appeler `POST /orders/` avec l'exemple ci-dessus : le total est calculé par le serveur.
-4. Dans n8n, menu **Executions** : l'exécution du workflow apparaît, et les e-mails partent si le SMTP est configuré.
+4. Dans n8n, menu **Executions** : l'exécution du workflow apparaît, et les messages WhatsApp partent si WhatsApp Business est configuré.
 5. Appeler `PATCH /orders/{id}/status` avec `preparing`, puis `ready`, puis `completed`.
 6. Redémarrer l'API et appeler `GET /orders/{id}` : la commande est toujours là.
 

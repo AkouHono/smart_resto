@@ -4,6 +4,10 @@ import os
 os.environ["DATABASE_URL"] = "sqlite://"
 # Never call a real n8n instance from the tests (overrides the .env value).
 os.environ["N8N_WEBHOOK_URL"] = ""
+# Tests build the schema with create_all; migrations are tested separately.
+os.environ["RUN_MIGRATIONS"] = "false"
+# Routes are open by default in tests; test_menu_admin.py enables the staff code.
+os.environ["ADMIN_API_KEY"] = ""
 
 import pytest
 from fastapi.testclient import TestClient

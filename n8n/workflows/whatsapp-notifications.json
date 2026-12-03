@@ -1,0 +1,435 @@
+{
+  "id": "SmartRestoWhatsApp",
+  "name": "Smart Restaurant - Notifications WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-order",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "wa-webhook",
+      "name": "Webhook commandes",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "8c1d2e3f-4a5b-4c6d-9e7f-a1b2c3d4e5f6",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "RestoWebhookAuth",
+          "name": "Restaurant webhook secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-1",
+              "name": "whatsapp_restaurant",
+              "value": "228XXXXXXXX",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "indicatif_pays",
+              "value": "228",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "wa-config",
+      "name": "Configuration",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ],
+      "notes": "whatsapp_restaurant : numéro WhatsApp du restaurant qui reçoit les commandes (ex. 22890112233).\nindicatif_pays : ajouté aux numéros clients locaux à 8 chiffres.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Prépare les textes des messages WhatsApp à partir de la commande envoyée par l'API.\n// Les paramètres des modèles WhatsApp ne doivent contenir ni retour à la ligne ni tabulation.\nconst body = $json.body;\nconst config = $('Configuration').first().json;\n\n// Numéro au format international sans « + » (ex. 22890123456).\n// Un numéro local à 8 chiffres reçoit l'indicatif du pays (228 pour le Togo).\nfunction toWhatsApp(phone) {\n  let digits = String(phone ?? '').replace(/\\D/g, '');\n  if (digits.startsWith('00')) digits = digits.slice(2);\n  const countryCode = String(config.indicatif_pays ?? '228').replace(/\\D/g, '');\n  if (digits.length === 8) digits = countryCode + digits;\n  return digits.length >= 10 && digits.length <= 15 ? digits : null;\n}\n\nconst oneLine = (text) => String(text ?? '').replace(/[\\r\\n\\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();\n\n// 12500 -> \"12 500 FCFA\"\nconst fcfa = (amount) =>\n  String(Math.round(Number(amount) || 0)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ' ') + ' FCFA';\n\nconst table = body.table_number;\n\nreturn {\n  json: {\n    event: body.event,\n    status: body.status,\n    order_id: String(body.order_id),\n    whatsapp_restaurant: toWhatsApp(config.whatsapp_restaurant),\n    whatsapp_client: toWhatsApp(body.customer?.phone),\n    client_nom: oneLine(body.customer?.name) || 'Client',\n    client_telephone: oneLine(body.customer?.phone),\n    table_texte: table ? `Table ${table}` : 'À emporter',\n    service_texte: table\n      ? `Elle vous sera servie à la table ${table}`\n      : 'Vous pouvez la récupérer au comptoir',\n    articles: oneLine((body.items ?? []).map((i) => `${i.quantity} x ${i.product_name}`).join(', ')),\n    total: fcfa(body.total_amount),\n  },\n};\n"
+      },
+      "id": "wa-prepare",
+      "name": "Préparer les messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "wa-if-created-c1",
+              "leftValue": "={{ $json.event }}",
+              "rightValue": "order.created",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "wa-if-created",
+      "name": "Nouvelle commande ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendTemplate",
+        "phoneNumberId": "REMPLACER_PAR_LE_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.whatsapp_restaurant }}",
+        "template": "nouvelle_commande|fr",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "bodyParameters": {
+                "parameter": [
+                  {
+                    "type": "text",
+                    "text": "={{ $json.order_id }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.table_texte }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.client_nom }} ({{ $json.client_telephone }})"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.articles }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.total }}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "wa-restaurant",
+      "name": "WhatsApp au restaurant",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        920,
+        160
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "RestoWhatsApp",
+          "name": "WhatsApp Business (restaurant)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "wa-if-client-c1",
+              "leftValue": "={{ $json.whatsapp_client }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "wa-if-client",
+      "name": "Client joignable ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        920,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendTemplate",
+        "phoneNumberId": "REMPLACER_PAR_LE_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.whatsapp_client }}",
+        "template": "commande_recue|fr",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "bodyParameters": {
+                "parameter": [
+                  {
+                    "type": "text",
+                    "text": "={{ $json.client_nom }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.order_id }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.articles }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.total }}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "wa-confirm",
+      "name": "Confirmation au client",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1160,
+        360
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "RestoWhatsApp",
+          "name": "WhatsApp Business (restaurant)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "wa-if-ready-c1",
+              "leftValue": "={{ $json.event }}",
+              "rightValue": "order.status_changed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "wa-if-ready-c2",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "ready",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "wa-if-ready-c3",
+              "leftValue": "={{ $json.whatsapp_client }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "wa-if-ready",
+      "name": "Commande prête ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        920,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendTemplate",
+        "phoneNumberId": "REMPLACER_PAR_LE_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.whatsapp_client }}",
+        "template": "commande_prete|fr",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "bodyParameters": {
+                "parameter": [
+                  {
+                    "type": "text",
+                    "text": "={{ $json.client_nom }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.order_id }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.service_texte }}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "wa-ready",
+      "name": "Prévenir le client : commande prête",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1160,
+        580
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "RestoWhatsApp",
+          "name": "WhatsApp Business (restaurant)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook commandes": {
+      "main": [
+        [
+          {
+            "node": "Configuration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuration": {
+      "main": [
+        [
+          {
+            "node": "Préparer les messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer les messages": {
+      "main": [
+        [
+          {
+            "node": "Nouvelle commande ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nouvelle commande ?": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp au restaurant",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Client joignable ?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Commande prête ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Client joignable ?": {
+      "main": [
+        [
+          {
+            "node": "Confirmation au client",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Commande prête ?": {
+      "main": [
+        [
+          {
+            "node": "Prévenir le client : commande prête",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false
+}

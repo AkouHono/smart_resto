@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'dashboard/dashboard_screen.dart';
+import 'staff/staff_login_screen.dart';
 import 'menu/menu_screen.dart';
 
 /// Entry point: choose the client journey or the staff dashboard.
@@ -39,7 +39,7 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
-                    onPressed: () => Navigator.pushNamed(context, DashboardScreen.route),
+                    onPressed: () => Navigator.pushNamed(context, StaffLoginScreen.route),
                     icon: const Icon(Icons.dashboard_outlined),
                     label: const Text('Espace personnel'),
                     style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(56)),

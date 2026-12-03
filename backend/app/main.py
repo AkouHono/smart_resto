@@ -9,8 +9,10 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 import app.models  # noqa: F401  (registers every model on Base.metadata)
-from app.core_config import CORS_ORIGINS, LOG_LEVEL, N8N_WEBHOOK_URL
+from app import core_config
+from app.core_config import CORS_ORIGIN_REGEX, CORS_ORIGINS, LOG_LEVEL, N8N_WEBHOOK_URL
 from app.database.database import Base, engine, get_db
+from app.security import require_staff
 from app.routes.categories import router as category_router
 from app.routes.customers import router as customer_router
 from app.routes.orders import router as order_router
@@ -26,8 +28,14 @@ logger = logging.getLogger("app")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # MVP: create tables on startup. Replace with Alembic migrations later.
-    Base.metadata.create_all(bind=engine)
+    if core_config.RUN_MIGRATIONS:
+        from app.database.migrations import run_migrations
+
+        run_migrations()
+    else:
+        Base.metadata.create_all(bind=engine)
+    if not core_config.ADMIN_API_KEY:
+        logger.warning("ADMIN_API_KEY is empty: staff and menu routes are NOT protected")
     if N8N_WEBHOOK_URL:
         logger.info("n8n notifications enabled -> %s", N8N_WEBHOOK_URL)
     else:
@@ -45,6 +53,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
+    allow_origin_regex=CORS_ORIGIN_REGEX,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -85,6 +94,12 @@ def root():
 @app.get("/health", tags=["Health"])
 def health():
     return {"status": "healthy"}
+
+
+@app.get("/auth/check", tags=["Staff"], dependencies=[Depends(require_staff)])
+def auth_check():
+    """Staff login: returns 200 if the X-Admin-Key header is valid, 401 otherwise."""
+    return {"status": "ok", "protected": bool(core_config.ADMIN_API_KEY)}
 
 
 @app.get("/health/db", tags=["Health"])

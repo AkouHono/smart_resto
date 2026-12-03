@@ -15,6 +15,8 @@ class ApiException implements Exception {
   final String message;
   const ApiException(this.message, {this.statusCode});
 
+  bool get isUnauthorized => statusCode == 401;
+
   @override
   String toString() => message;
 }
@@ -28,7 +30,10 @@ class ApiClient {
   final http.Client _http;
   final String _baseUrl;
 
-  // ---------- Menu ----------
+  /// Staff access code, sent in the X-Admin-Key header once the staff member is logged in.
+  String? staffCode;
+
+  // ---------- Menu (public) ----------
 
   Future<List<Category>> getCategories() async {
     final data = await _get('/categories/') as List;
@@ -47,6 +52,33 @@ class ApiClient {
     final data = await _get('/tables/') as List;
     return data.map((e) => RestaurantTable.fromJson(e as Map<String, dynamic>)).toList();
   }
+
+  // ---------- Staff ----------
+
+  /// Checks a staff code without keeping it. Throws ApiException(401) if it is wrong.
+  Future<void> checkStaffCode(String code) =>
+      _run(() => _http.get(_uri('/auth/check'), headers: _headers(code: code)));
+
+  // ---------- Menu management (staff) ----------
+
+  Future<Category> createCategory(CategoryInput input) async =>
+      Category.fromJson(await _send('POST', '/categories/', input.toJson()) as Map<String, dynamic>);
+
+  Future<Category> updateCategory(int id, CategoryInput input) async => Category.fromJson(
+      await _send('PATCH', '/categories/$id', input.toJson()) as Map<String, dynamic>);
+
+  Future<void> deleteCategory(int id) => _send('DELETE', '/categories/$id');
+
+  Future<Product> createProduct(ProductInput input) async =>
+      Product.fromJson(await _send('POST', '/products/', input.toJson()) as Map<String, dynamic>);
+
+  Future<Product> updateProduct(int id, ProductInput input) async => Product.fromJson(
+      await _send('PATCH', '/products/$id', input.toJson()) as Map<String, dynamic>);
+
+  Future<Product> setProductAvailability(int id, bool available) async => Product.fromJson(
+      await _send('PATCH', '/products/$id', {'is_available': available}) as Map<String, dynamic>);
+
+  Future<void> deleteProduct(int id) => _send('DELETE', '/products/$id');
 
   // ---------- Orders ----------
 
@@ -70,17 +102,25 @@ class ApiClient {
 
   // ---------- HTTP helpers ----------
 
+  Map<String, String> _headers({String? code, bool json = false}) {
+    final key = code ?? staffCode;
+    return {
+      'Accept': 'application/json',
+      if (json) 'Content-Type': 'application/json',
+      if (key != null && key.isNotEmpty) 'X-Admin-Key': key,
+    };
+  }
+
   Uri _uri(String path, [Map<String, String>? query]) => Uri.parse('$_baseUrl$path')
       .replace(queryParameters: (query == null || query.isEmpty) ? null : query);
 
   Future<dynamic> _get(String path, [Map<String, String>? query]) =>
-      _run(() => _http.get(_uri(path, query), headers: {'Accept': 'application/json'}));
+      _run(() => _http.get(_uri(path, query), headers: _headers()));
 
-  Future<dynamic> _send(String method, String path, Object body) => _run(() async {
+  Future<dynamic> _send(String method, String path, [Object? body]) => _run(() async {
         final request = http.Request(method, _uri(path))
-          ..headers['Content-Type'] = 'application/json'
-          ..headers['Accept'] = 'application/json'
-          ..body = jsonEncode(body);
+          ..headers.addAll(_headers(json: body != null));
+        if (body != null) request.body = jsonEncode(body);
         return http.Response.fromStream(await _http.send(request));
       });
 
@@ -94,13 +134,14 @@ class ApiClient {
       throw const ApiException('Impossible de joindre le serveur. Vérifiez votre connexion.');
     }
 
-    final body = response.body.isEmpty ? null : jsonDecode(utf8.decode(response.bodyBytes));
+    final body = response.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(response.bodyBytes));
     if (response.statusCode >= 200 && response.statusCode < 300) return body;
     throw ApiException(_errorMessage(response.statusCode, body), statusCode: response.statusCode);
   }
 
   static String _errorMessage(int status, dynamic body) {
     final detail = body is Map ? body['detail'] : null;
+    if (status == 401) return 'Code d\'accès personnel incorrect.';
     if (detail is String) return detail;
     if (status == 422) return 'Certaines informations sont invalides.';
     if (status == 503) return 'Service momentanément indisponible.';

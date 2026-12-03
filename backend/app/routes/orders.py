@@ -4,9 +4,11 @@ from sqlalchemy.orm import Session
 from app.database.database import get_db
 from app.models import Order, OrderStatus
 from app.schemas.order import OrderCreate, OrderItemResponse, OrderResponse, OrderStatusUpdate
+from app.security import require_staff
 from app.services import notification_service, order_service
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
+staff_only = [Depends(require_staff)]
 
 
 def to_response(order: Order) -> OrderResponse:
@@ -51,18 +53,18 @@ def create_order(
     return response
 
 
-@router.get("/", response_model=list[OrderResponse])
+@router.get("/", response_model=list[OrderResponse], dependencies=staff_only)
 def list_orders(status: OrderStatus | None = None, db: Session = Depends(get_db)):
     """Staff dashboard: list orders, optionally filtered by status."""
     return [to_response(o) for o in order_service.list_orders(db, status)]
 
 
-@router.get("/{order_id}", response_model=OrderResponse)
+@router.get("/{order_id}", response_model=OrderResponse, dependencies=staff_only)
 def get_order(order_id: int, db: Session = Depends(get_db)):
     return to_response(order_service.get_order(db, order_id))
 
 
-@router.patch("/{order_id}/status", response_model=OrderResponse)
+@router.patch("/{order_id}/status", response_model=OrderResponse, dependencies=staff_only)
 def update_order_status(
     order_id: int,
     payload: OrderStatusUpdate,

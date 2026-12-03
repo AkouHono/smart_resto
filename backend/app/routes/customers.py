@@ -4,11 +4,13 @@ from sqlalchemy.orm import Session
 from app.database.database import get_db
 from app.models.customer import Customer
 from app.schemas.customer import CustomerCreate, CustomerResponse
+from app.security import require_staff
 
-
+# Personal data: staff only (spec 7.3)
 router = APIRouter(
     prefix="/customers",
-    tags=["Customers"]
+    tags=["Customers"],
+    dependencies=[Depends(require_staff)],
 )
 
 

@@ -5,8 +5,10 @@ import '../../models/category.dart';
 import '../../models/product.dart';
 import '../../services/api_client.dart';
 import '../../utils/format.dart';
+import '../../widgets/message_view.dart';
+import '../../widgets/product_image.dart';
 
-/// Digital menu: categories as tabs, products below.
+/// Digital menu: categories as tabs (in the order set by the manager), products below.
 /// Day 3: add "Ajouter au panier" buttons and the cart.
 class MenuScreen extends StatefulWidget {
   const MenuScreen({super.key});
@@ -40,42 +42,36 @@ class _MenuScreenState extends State<MenuScreen> {
 
   void _reload() => setState(() => _future = _load());
 
+  Scaffold _simple(Widget body) =>
+      Scaffold(appBar: AppBar(title: const Text('Menu')), body: body);
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<_MenuData>(
       future: _future,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return Scaffold(
-            appBar: AppBar(title: const Text('Menu')),
-            body: const Center(child: CircularProgressIndicator()),
-          );
+          return _simple(const Center(child: CircularProgressIndicator()));
         }
         if (snapshot.hasError) {
-          return Scaffold(
-            appBar: AppBar(title: const Text('Menu')),
-            body: _MessageView(
-              icon: Icons.wifi_off,
-              message: snapshot.error.toString(),
-              actionLabel: 'Réessayer',
-              onAction: _reload,
-            ),
-          );
+          return _simple(MessageView(
+            icon: Icons.wifi_off,
+            message: snapshot.error.toString(),
+            actionLabel: 'Réessayer',
+            onAction: _reload,
+          ));
         }
 
         final data = snapshot.data!;
         final categories =
             data.categories.where((c) => data.products.any((p) => p.categoryId == c.id)).toList();
         if (categories.isEmpty) {
-          return Scaffold(
-            appBar: AppBar(title: const Text('Menu')),
-            body: _MessageView(
-              icon: Icons.no_food_outlined,
-              message: 'Le menu est vide pour le moment.',
-              actionLabel: 'Actualiser',
-              onAction: _reload,
-            ),
-          );
+          return _simple(MessageView(
+            icon: Icons.no_food_outlined,
+            message: 'Le menu est vide pour le moment.',
+            actionLabel: 'Actualiser',
+            onAction: _reload,
+          ));
         }
 
         return DefaultTabController(
@@ -97,6 +93,7 @@ class _MenuScreenState extends State<MenuScreen> {
               children: [
                 for (final c in categories)
                   _ProductList(
+                    category: c,
                     products: data.products.where((p) => p.categoryId == c.id).toList(),
                     onRefresh: () async => _reload(),
                   ),
@@ -110,26 +107,39 @@ class _MenuScreenState extends State<MenuScreen> {
 }
 
 class _ProductList extends StatelessWidget {
-  const _ProductList({required this.products, required this.onRefresh});
+  const _ProductList({required this.category, required this.products, required this.onRefresh});
 
+  final Category category;
   final List<Product> products;
   final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
-    // Available products first
-    final sorted = [...products]
-      ..sort((a, b) => (b.isAvailable ? 1 : 0).compareTo(a.isAvailable ? 1 : 0));
+    // Server order (position, name), available products first
+    final sorted = [
+      ...products.where((p) => p.isAvailable),
+      ...products.where((p) => !p.isAvailable),
+    ];
+    final theme = Theme.of(context);
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
-          child: ListView.separated(
+          child: ListView(
             padding: const EdgeInsets.all(16),
-            itemCount: sorted.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (_, i) => ProductCard(product: sorted[i]),
+            children: [
+              if (category.description != null) ...[
+                Text(category.description!,
+                    style: theme.textTheme.bodyMedium
+                        ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                const SizedBox(height: 12),
+              ],
+              for (final p in sorted) ...[
+                ProductCard(product: p),
+                const SizedBox(height: 12),
+              ],
+            ],
           ),
         ),
       ),
@@ -150,10 +160,12 @@ class ProductCard extends StatelessWidget {
       opacity: available ? 1 : 0.5,
       child: Card(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              ProductImage(url: product.imageUrl),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -163,55 +175,27 @@ class ProductCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(product.description!, style: theme.textTheme.bodyMedium),
                     ],
-                    if (!available) ...[
-                      const SizedBox(height: 8),
-                      Text('Indisponible',
-                          style: theme.textTheme.labelLarge
-                              ?.copyWith(color: theme.colorScheme.error)),
-                    ],
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          formatPrice(product.price),
+                          style: theme.textTheme.titleSmall
+                              ?.copyWith(color: theme.colorScheme.primary),
+                        ),
+                        if (!available)
+                          Text('Indisponible',
+                              style: theme.textTheme.labelLarge
+                                  ?.copyWith(color: theme.colorScheme.error)),
+                      ],
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Text(
-                formatPrice(product.price),
-                style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.primary),
-              ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MessageView extends StatelessWidget {
-  const _MessageView({
-    required this.icon,
-    required this.message,
-    required this.actionLabel,
-    required this.onAction,
-  });
-
-  final IconData icon;
-  final String message;
-  final String actionLabel;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 48),
-            const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton.tonal(onPressed: onAction, child: Text(actionLabel)),
-          ],
         ),
       ),
     );

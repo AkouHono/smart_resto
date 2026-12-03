@@ -52,6 +52,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       N8N_WEBHOOK_URL: http://n8n:5678/webhook/new-order
       N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-}
     ports:
       - "8001:8000"
 

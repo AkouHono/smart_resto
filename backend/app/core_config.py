@@ -16,6 +16,18 @@ CORS_ORIGINS = [
 ]
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 
+# Any localhost port is allowed in development (Flutter web picks a random port).
+CORS_ORIGIN_REGEX = os.getenv(
+    "CORS_ORIGIN_REGEX", r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+).strip() or None
+
+# true: apply Alembic migrations at startup. false: create_all (used by the tests).
+RUN_MIGRATIONS = os.getenv("RUN_MIGRATIONS", "true").lower() == "true"
+
+# Manager code required for menu/table changes (X-Admin-Key header).
+# Empty = no protection (development only).
+ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "").strip()
+
 # n8n notifications (empty URL = notifications disabled)
 N8N_WEBHOOK_URL = os.getenv("N8N_WEBHOOK_URL", "").strip()
 N8N_WEBHOOK_SECRET = os.getenv("N8N_WEBHOOK_SECRET", "").strip()

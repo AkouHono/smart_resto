@@ -5,60 +5,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:provider/provider.dart';
-import 'package:smart_restaurant/app.dart';
 import 'package:smart_restaurant/models/order.dart';
+import 'package:smart_restaurant/models/product.dart';
 import 'package:smart_restaurant/services/api_client.dart';
 import 'package:smart_restaurant/utils/format.dart';
 
-ApiClient fakeApi() => ApiClient(
-      baseUrl: 'http://api.test',
-      httpClient: MockClient((request) async {
-        final json = switch (request.url.path) {
-          '/categories/' => [
-              {'id': 1, 'name': 'Plats'},
-            ],
-          '/products/' => [
-              {
-                'id': 1,
-                'name': 'Garba',
-                'description': 'Attiéké et thon',
-                'price': '2000.00',
-                'category_id': 1,
-                'is_available': true,
-              },
-              {
-                'id': 2,
-                'name': 'Soupe',
-                'description': null,
-                'price': '1500.00',
-                'category_id': 1,
-                'is_available': false,
-              },
-            ],
-          _ => {'detail': 'Not found'},
-        };
-        return http.Response.bytes(utf8.encode(jsonEncode(json)), 200,
-            headers: {'content-type': 'application/json'});
-      }),
-    );
+import 'helpers.dart';
 
 void main() {
   setUpAll(() => initializeDateFormatting('fr_FR'));
 
   testWidgets('home -> menu shows products from the API', (tester) async {
-    await tester.pumpWidget(
-      Provider<ApiClient>.value(value: fakeApi(), child: const SmartRestaurantApp()),
-    );
+    await tester.pumpWidget(buildApp(FakeBackend().api()));
     expect(find.text('Smart Restaurant'), findsOneWidget);
 
     await tester.tap(find.text('Voir le menu et commander'));
     await tester.pumpAndSettle();
 
     expect(find.text('Plats'), findsOneWidget);
+    expect(find.text('Nos spécialités'), findsOneWidget);
     expect(find.text('Garba'), findsOneWidget);
     expect(find.text('Indisponible'), findsOneWidget);
-    expect(find.textContaining('2'), findsWidgets);
   });
 
   test('order request never contains a price', () {
@@ -74,6 +41,26 @@ void main() {
     ]);
     expect(jsonEncode(json).contains('price'), isFalse);
     expect((json['customer'] as Map).containsKey('email'), isFalse);
+  });
+
+  test('product input sends clean data', () {
+    const input = ProductInput(
+      name: '  Garba ',
+      description: '   ',
+      price: 2000,
+      categoryId: 1,
+      imageUrl: '',
+      position: 10,
+    );
+    expect(input.toJson(), {
+      'name': 'Garba',
+      'description': null,
+      'price': '2000',
+      'category_id': 1,
+      'is_available': true,
+      'image_url': null,
+      'position': 10,
+    });
   });
 
   test('status order and FCFA format', () {
@@ -102,9 +89,7 @@ void main() {
     tester.view.physicalSize = const Size(360, 740);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      Provider<ApiClient>.value(value: fakeApi(), child: const SmartRestaurantApp()),
-    );
+    await tester.pumpWidget(buildApp(FakeBackend().api()));
     await tester.tap(find.text('Voir le menu et commander'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
